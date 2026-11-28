@@ -69,7 +69,6 @@
           />
           <button
             id="btnPredict"
-            onclick="analyzeImage()"
             class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-6 py-2 rounded-lg transition shrink-0"
           >
             Analisis Citra
@@ -105,28 +104,23 @@
         </div>
 
         <div class="bg-slate-800/80 rounded-lg p-4 border border-slate-700">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <span id="predLabel" class="text-xl font-bold"></span>
-            <span
-              id="probBadge"
-              class="text-sm bg-slate-700 px-3 py-1 rounded-full text-slate-200"
-            ></span>
-          </div>
+          <div id="predTitle" class="text-xl font-bold mb-2"></div>
           <p
             id="descText"
-            class="text-slate-300 text-sm leading-relaxed mb-3"
+            class="text-slate-300 text-sm leading-relaxed whitespace-pre-line"
           ></p>
-          <p id="noteText" class="text-xs text-slate-400 italic"></p>
         </div>
       </div>
     </div>
 
-    <script>
-      // Nanti kita ganti baris di bawah ini setelah backend Hugging Face jadi
-      const API_URL = "GANTI_DENGAN_URL_HUGGINGFACE_NANTI";
+    <script type="module">
+      import { Client } from "https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js";
+
+      const HF_SPACE_URL = "https://caelanzhou-glaucoma-gradcam-api.hf.space";
 
       const fileInput = document.getElementById("fileInput");
       const previewImg = document.getElementById("previewImg");
+      const btnPredict = document.getElementById("btnPredict");
 
       fileInput.addEventListener("change", () => {
         const file = fileInput.files[0];
@@ -135,7 +129,7 @@
         }
       });
 
-      async function analyzeImage() {
+      btnPredict.addEventListener("click", async () => {
         const file = fileInput.files[0];
         const statusText = document.getElementById("statusText");
         const resultSection = document.getElementById("resultSection");
@@ -146,38 +140,43 @@
         }
 
         statusText.textContent =
-          "Sedang memproses model & Grad-CAM... (tunggu sebentar)";
+          "Sedang memproses model & Grad-CAM di server... (tunggu sebentar)";
         statusText.classList.remove("hidden");
-
-        const formData = new FormData();
-        formData.append("file", file);
+        btnPredict.disabled = true;
 
         try {
-          const res = await fetch(`${API_URL}/predict`, {
-            method: "POST",
-            body: formData,
+          const client = await Client.connect(HF_SPACE_URL);
+          const result = await client.predict("/predict", {
+            input_img: file,
           });
-          const data = await res.json();
 
-          document.getElementById("gradcamImg").src = data.gradcam_image;
-          const predLabel = document.getElementById("predLabel");
-          predLabel.textContent = data.prediksi;
-          predLabel.className = data.prediksi.includes("GON+")
-            ? "text-xl font-bold text-rose-400"
-            : "text-xl font-bold text-emerald-400";
+          const gradcamOutput = result.data[0];
+          const deskripsiOutput = result.data[1];
 
-          document.getElementById("probBadge").textContent =
-            `Probabilitas Glaukoma: ${(data.probabilitas_glaukoma * 100).toFixed(2)}%`;
-          document.getElementById("descText").textContent = data.deskripsi;
-          document.getElementById("noteText").textContent = data.catatan;
+          document.getElementById("gradcamImg").src =
+            gradcamOutput.url || gradcamOutput;
+
+          const predTitle = document.getElementById("predTitle");
+          const isGlaukoma = deskripsiOutput.includes("Glaukoma (GON+)");
+          predTitle.textContent = isGlaukoma
+            ? "Hasil Deteksi: Glaukoma (GON+)"
+            : "Hasil Deteksi: Normal (GON-)";
+          predTitle.className = isGlaukoma
+            ? "text-xl font-bold mb-2 text-rose-400"
+            : "text-xl font-bold mb-2 text-emerald-400";
+
+          document.getElementById("descText").textContent = deskripsiOutput;
 
           statusText.classList.add("hidden");
           resultSection.classList.remove("hidden");
         } catch (err) {
+          console.error(err);
           statusText.textContent =
-            "Gagal terhubung ke server API. Pastikan URL backend sudah benar.";
+            "Gagal memproses gambar. Pastikan Space Hugging Face berstatus Running.";
+        } finally {
+          btnPredict.disabled = false;
         }
-      }
+      });
     </script>
   </body>
 </html>
