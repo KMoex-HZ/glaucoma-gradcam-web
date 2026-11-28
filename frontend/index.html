@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Deteksi Glaukoma - DenseNet121 & Grad-CAM</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+    <div class="max-w-4xl mx-auto px-4 py-10">
+      <!-- Header -->
+      <div class="mb-8">
+        <h1 class="text-2xl md:text-3xl font-bold text-white">
+          Explainable AI untuk Deteksi Glaukoma
+        </h1>
+        <p class="text-slate-400 mt-1 text-sm">
+          Arsitektur DenseNet121 + Visualisasi Grad-CAM (Dataset HYGD)
+        </p>
+      </div>
+
+      <!-- Metrik Evaluasi Statis dari Laporan -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-8">
+        <h2
+          class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3"
+        >
+          Performa Model pada Data Uji (n = 111, Threshold 0.5)
+        </h2>
+        <div
+          class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 text-center"
+        >
+          <div class="bg-slate-800/70 p-3 rounded-lg">
+            <div class="text-xs text-slate-400">Recall</div>
+            <div class="text-lg font-bold text-emerald-400">97,59%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-lg">
+            <div class="text-xs text-slate-400">AUC-ROC</div>
+            <div class="text-lg font-bold text-sky-400">0,9983</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-lg">
+            <div class="text-xs text-slate-400">Akurasi</div>
+            <div class="text-lg font-bold text-white">97,30%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-lg">
+            <div class="text-xs text-slate-400">Specificity</div>
+            <div class="text-lg font-bold text-white">96,43%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-lg">
+            <div class="text-xs text-slate-400">Precision</div>
+            <div class="text-lg font-bold text-white">98,78%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-lg">
+            <div class="text-xs text-slate-400">F1-Score</div>
+            <div class="text-lg font-bold text-white">98,18%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Form Upload -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 mb-8">
+        <label class="block text-sm font-medium text-slate-300 mb-2"
+          >Upload Citra Fundus Retina (JPG / PNG)</label
+        >
+        <div class="flex flex-col sm:flex-row gap-3">
+          <input
+            id="fileInput"
+            type="file"
+            accept="image/*"
+            class="block w-full text-sm text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 bg-slate-800 rounded-lg border border-slate-700 cursor-pointer"
+          />
+          <button
+            id="btnPredict"
+            onclick="analyzeImage()"
+            class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-6 py-2 rounded-lg transition shrink-0"
+          >
+            Analisis Citra
+          </button>
+        </div>
+        <p id="statusText" class="text-sm text-amber-400 mt-3 hidden"></p>
+      </div>
+
+      <!-- Hasil Prediksi & Grad-CAM -->
+      <div
+        id="resultSection"
+        class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6"
+      >
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+          <div>
+            <p class="text-xs text-slate-400 uppercase mb-2">
+              Citra Asli (224×224)
+            </p>
+            <img
+              id="previewImg"
+              class="w-full aspect-square object-cover rounded-lg border border-slate-700"
+            />
+          </div>
+          <div>
+            <p class="text-xs text-slate-400 uppercase mb-2">
+              Visualisasi Grad-CAM
+            </p>
+            <img
+              id="gradcamImg"
+              class="w-full aspect-square object-cover rounded-lg border border-slate-700"
+            />
+          </div>
+        </div>
+
+        <div class="bg-slate-800/80 rounded-lg p-4 border border-slate-700">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span id="predLabel" class="text-xl font-bold"></span>
+            <span
+              id="probBadge"
+              class="text-sm bg-slate-700 px-3 py-1 rounded-full text-slate-200"
+            ></span>
+          </div>
+          <p
+            id="descText"
+            class="text-slate-300 text-sm leading-relaxed mb-3"
+          ></p>
+          <p id="noteText" class="text-xs text-slate-400 italic"></p>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Nanti kita ganti baris di bawah ini setelah backend Hugging Face jadi
+      const API_URL = "GANTI_DENGAN_URL_HUGGINGFACE_NANTI";
+
+      const fileInput = document.getElementById("fileInput");
+      const previewImg = document.getElementById("previewImg");
+
+      fileInput.addEventListener("change", () => {
+        const file = fileInput.files[0];
+        if (file) {
+          previewImg.src = URL.createObjectURL(file);
+        }
+      });
+
+      async function analyzeImage() {
+        const file = fileInput.files[0];
+        const statusText = document.getElementById("statusText");
+        const resultSection = document.getElementById("resultSection");
+
+        if (!file) {
+          alert("Pilih gambar fundus dulu ya!");
+          return;
+        }
+
+        statusText.textContent =
+          "Sedang memproses model & Grad-CAM... (tunggu sebentar)";
+        statusText.classList.remove("hidden");
+
+        const formData = new FormData();
+        formData.append("file", file);
+
+        try {
+          const res = await fetch(`${API_URL}/predict`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          document.getElementById("gradcamImg").src = data.gradcam_image;
+          const predLabel = document.getElementById("predLabel");
+          predLabel.textContent = data.prediksi;
+          predLabel.className = data.prediksi.includes("GON+")
+            ? "text-xl font-bold text-rose-400"
+            : "text-xl font-bold text-emerald-400";
+
+          document.getElementById("probBadge").textContent =
+            `Probabilitas Glaukoma: ${(data.probabilitas_glaukoma * 100).toFixed(2)}%`;
+          document.getElementById("descText").textContent = data.deskripsi;
+          document.getElementById("noteText").textContent = data.catatan;
+
+          statusText.classList.add("hidden");
+          resultSection.classList.remove("hidden");
+        } catch (err) {
+          statusText.textContent =
+            "Gagal terhubung ke server API. Pastikan URL backend sudah benar.";
+        }
+      }
+    </script>
+  </body>
+</html>
