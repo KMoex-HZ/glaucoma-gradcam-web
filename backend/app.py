@@ -1,3 +1,4 @@
+import spaces
 import gradio as gr
 import numpy as np
 from PIL import Image
@@ -8,7 +9,6 @@ from pytorch_grad_cam import GradCAM
 from pytorch_grad_cam.utils.image import show_cam_on_image
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
-DEVICE = torch.device("cpu")
 IMG_SIZE = 224
 THRESHOLD = 0.5
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
@@ -19,7 +19,7 @@ eval_tf = transforms.Compose([
     transforms.Normalize(MEAN, STD),
 ])
 
-# Arsitektur identik dengan notebook
+# Load model di CPU saat startup
 model = models.densenet121(weights=None)
 model.classifier = nn.Sequential(
     nn.Dropout(0.2),
@@ -29,20 +29,22 @@ for m in model.modules():
     if isinstance(m, nn.ReLU):
         m.inplace = False
 
-state_dict = torch.load("best_densenet121.pth", map_location=DEVICE)
+state_dict = torch.load("best_densenet121.pth", map_location="cpu")
 model.load_state_dict(state_dict)
-model.to(DEVICE)
 model.eval()
 
-cam = GradCAM(model=model, target_layers=[model.features.norm5])
-
+@spaces.GPU
 def predict_glaucoma(input_img):
     if input_img is None:
         return None, "Silakan upload citra fundus terlebih dahulu."
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+    cam = GradCAM(model=model, target_layers=[model.features.norm5])
+
     img = input_img.convert("RGB").resize((IMG_SIZE, IMG_SIZE))
     rgb = np.asarray(img, dtype=np.float32) / 255.0
-    x = eval_tf(img).unsqueeze(0).to(DEVICE)
+    x = eval_tf(img).unsqueeze(0).to(device)
 
     with torch.no_grad():
         logits = model(x)
